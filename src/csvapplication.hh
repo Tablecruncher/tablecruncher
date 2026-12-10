@@ -207,6 +207,7 @@ public:
 	static void mergeColumn_Cancel_CB(Fl_Widget *widget, void *data);
 	static void switchHeaderRowCB(Fl_Widget *, void *);
     static void arrangeColumnsCB(Fl_Widget *, void *);
+	void toggleCellPane();										// shows/hides the cell content pane of the top window
 	static void aboutCB(Fl_Widget *, void *);
 	void changeFontSize(int changeMode);
 	void setUndoMenuItem(bool );

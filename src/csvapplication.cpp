@@ -2870,6 +2870,19 @@ void CsvApplication::switchHeaderRowCB(Fl_Widget *, void *) {
 }
 
 
+/**
+ *	Shows or hides the cell content pane of the top window. The choice is remembered for new windows.
+ */
+void CsvApplication::toggleCellPane() {
+	int winIndex = getTopWindow();
+	if( winIndex < 0 ) return;
+	bool show = !windows[winIndex].isCellPaneShown();
+	windows[winIndex].showCellPane(show);
+	preferences.set(TCRUNCHER_PREF_CELL_PANE_SHOWN, show ? "yes" : "no");
+	updateMenu(winIndex);
+}
+
+
 void CsvApplication::arrangeColumnsCB(Fl_Widget *, void *) {
    	int winIndex = app.getTopWindow();
     int all_columns_width = 0;                      	// Sum of the width of all columns (in pixels)
@@ -3442,6 +3455,16 @@ void CsvApplication::updateMenu(int winIndex) {
 			appMenuBar->replace(disableUndoItem, TCRUNCHER_MENU_BAR_DISABLE_UNDO_STRING);
 			int flags = appMenuBar->mode(undoItem);
 			appMenuBar->mode(undoItem, flags & ~FL_MENU_INACTIVE);
+		}
+	}
+	// check mark of the cell content pane item reflects this window
+	int cellPaneItem = appMenuBar->find_index("&View/" TCRUNCHER_MENUTEXT_CELL_PANE);
+	if( cellPaneItem >= 0 ) {
+		int flags = appMenuBar->mode(cellPaneItem);
+		if( windows[winIndex].isCellPaneShown() ) {
+			appMenuBar->mode(cellPaneItem, flags | FL_MENU_VALUE);
+		} else {
+			appMenuBar->mode(cellPaneItem, flags & ~FL_MENU_VALUE);
 		}
 	}
 	// update recent files

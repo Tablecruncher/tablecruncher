@@ -27,6 +27,7 @@
 extern CsvApplication app;
 extern CsvWindow windows[];
 extern Fl_Preferences file_preferences;
+extern Fl_Preferences preferences;
 
 
 
@@ -186,6 +187,9 @@ void CsvWindow::create(int createdWindowCount) {
 	printf("CsvWindow::create\n"); fflush(stdout);
 	#endif
 
+	// a slot gets reused after its window was closed: drop a leftover cell pane check of the old window
+	Fl::remove_check(cellPaneCheckCB, this);
+
 	// set slot as used ...
 	setWindowSlotUsed(true);
 	// ... but set window as not changed
@@ -220,7 +224,20 @@ void CsvWindow::create(int createdWindowCount) {
 	
 	win->begin();
 	gridHeight = height - TCRUNCHER_TOPOFFSET - TCRUNCHER_ICON_BAR_HEIGHT - TCRUNCHER_STATUS_BAR_HEIGHT;
-	grid = new CsvGrid(10, TCRUNCHER_TOPOFFSET + TCRUNCHER_ICON_BAR_HEIGHT, width-20, gridHeight);
+	int tileX = 10;
+	int tileY = TCRUNCHER_TOPOFFSET + TCRUNCHER_ICON_BAR_HEIGHT;
+	int tileW = width - 20;
+	// The tile holds the grid on the left and the (optional) cell content pane on the right.
+	// While the pane is hidden it is removed from the tile and the grid fills the whole area.
+	tile = new Fl_Tile(tileX, tileY, tileW, gridHeight);
+	cellPaneShown = false;
+	cellPaneWidth = std::max(TCRUNCHER_CELL_PANE_MIN_WIDTH, tileW / 3);
+	cellPaneLabelText = "";
+	cellPaneContent = "";
+	cellPaneRow = cellPaneCol = -1;
+	cellPaneUndoStored = false;
+	int paneX = tileX + tileW - cellPaneWidth;
+	grid = new CsvGrid(tileX, tileY, tileW - cellPaneWidth, gridHeight);
 	grid->begin();
 	grid->setDataTable(table);
 	grid->box(FL_NO_BOX);		// FL_NO_BOX FL_FLAT_BOX
@@ -240,6 +257,30 @@ void CsvWindow::create(int createdWindowCount) {
 	grid->col_width_all(TCRUNCHER_STARTUP_CELL_WIDTH);
 	grid->updateSelection(0,0,0,0);	// select top/left cell
 	grid->end();
+	cellPane = new Fl_Group(paneX, tileY, cellPaneWidth, gridHeight);
+	cellPane->box(FL_FLAT_BOX);
+	cellPaneLabel = new Fl_Box(paneX + 8, tileY, cellPaneWidth - 8, TCRUNCHER_CELL_PANE_LABEL_HEIGHT);
+	cellPaneLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+	cellPaneLabel->labelfont(FL_HELVETICA_BOLD);
+	cellPaneLabel->labelsize(12);
+	cellPaneBuffer = new Fl_Text_Buffer();
+	cellPaneEditor = new Fl_Text_Editor(paneX + 4, tileY + TCRUNCHER_CELL_PANE_LABEL_HEIGHT, cellPaneWidth - 4, gridHeight - TCRUNCHER_CELL_PANE_LABEL_HEIGHT);
+	cellPaneEditor->buffer(cellPaneBuffer);
+	cellPaneEditor->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
+	cellPaneEditor->box(FL_FLAT_BOX);
+	cellPaneEditor->scrollbar_size(12);
+	cellPaneEditor->when(FL_WHEN_CHANGED);
+	cellPaneEditor->callback(cellPaneEditedCB, this);
+	cellPane->resizable(cellPaneEditor);
+	cellPane->end();
+	tile->end();
+	tile->resizable(grid);			// window resizes change the grid, the pane keeps its width
+	tile->init_size_range(TCRUNCHER_CELL_PANE_MIN_WIDTH, 50);
+	// start hidden: take the pane out of the tile and let the grid fill it
+	tile->remove(cellPane);
+	grid->resize(tileX, tileY, tileW, gridHeight);
+	tile->init_sizes();
+	applyCellPaneTheme();
 	win->end();
 
 	win->begin();
@@ -288,16 +329,27 @@ void CsvWindow::create(int createdWindowCount) {
 	
 	win->callback( &windowGetsClosedCB );
 	
-	win->resizable(grid);
+	win->resizable(tile);
 	win->show();
 	styleWindowFrame(win);
+
+	if( app.getPreference(&preferences, TCRUNCHER_PREF_CELL_PANE_SHOWN, "no") == "yes" ) {
+		showCellPane(true);
+	}
 }
 
 
 
 void CsvWindow::destroy() {
+	Fl::remove_check(cellPaneCheckCB, this);
+	if( cellPane && !cellPane->parent() ) {
+		delete(cellPane);			// hidden pane is not owned by the window
+	}
+	cellPane = nullptr;
 	delete(win);
 	delete(table);
+	delete(cellPaneBuffer);			// Fl_Text_Display doesn't own its buffer
+	cellPaneBuffer = nullptr;
 }
 
 
@@ -629,8 +681,137 @@ void CsvWindow::applyTheme() {
 		winMenuBar->color(ColorThemes::getColor(app.getTheme(), "toolbar_bg"));
 		winMenuBar->selection_color(themeHoverColor());
 		#endif
+		applyCellPaneTheme();
 		Fl::redraw();
 	}
+}
+
+
+void CsvWindow::applyCellPaneTheme() {
+	if( !cellPane ) return;
+	cellPane->color(ColorThemes::getColor(app.getTheme(), "win_bg"));
+	cellPaneLabel->labelcolor(ColorThemes::getColor(app.getTheme(), "win_text"));
+	cellPaneEditor->color(ColorThemes::getColor(app.getTheme(), cellPaneRow >= 0 ? "cell_bg" : "win_bg"));
+	cellPaneEditor->textcolor(ColorThemes::getColor(app.getTheme(), "cell_text"));
+	cellPaneEditor->cursor_color(ColorThemes::getColor(app.getTheme(), "cell_text"));
+	cellPaneEditor->selection_color(ColorThemes::getColor(app.getTheme(), "cell_found_bg"));
+	cellPane->redraw();
+}
+
+
+bool CsvWindow::isCellPaneShown() {
+	return cellPaneShown;
+}
+
+
+/**
+ *	Shows or hides the cell content pane on the left side of the grid.
+ */
+void CsvWindow::showCellPane(bool show) {
+	if( !tile || show == cellPaneShown ) return;
+	int X = tile->x(), Y = tile->y(), W = tile->w(), H = tile->h();
+	if( show ) {
+		int paneW = cellPaneWidth;
+		int maxW = W - TCRUNCHER_CELL_PANE_MIN_GRID_WIDTH;
+		if( paneW > maxW ) paneW = maxW;
+		if( paneW < TCRUNCHER_CELL_PANE_MIN_WIDTH ) paneW = std::min(TCRUNCHER_CELL_PANE_MIN_WIDTH, W / 2);
+		grid->resize(X, Y, W - paneW, H);
+		cellPane->resize(X + W - paneW, Y, paneW, H);
+		tile->add(cellPane);
+		tile->init_sizes();
+		cellPaneShown = true;
+		Fl::add_check(cellPaneCheckCB, this);
+		updateCellPane(true);
+	} else {
+		Fl::remove_check(cellPaneCheckCB, this);
+		cellPaneWidth = cellPane->w();
+		tile->remove(cellPane);
+		grid->resize(X, Y, W, H);
+		tile->init_sizes();
+		cellPaneShown = false;
+	}
+	tile->redraw();
+}
+
+
+void CsvWindow::cellPaneCheckCB(void *obj) {
+	((CsvWindow *)obj)->updateCellPane();
+}
+
+
+/**
+ *	Shows the content of the selected cell in the cell pane. Only touches the widgets when the
+ *	selected cell or its content changed (unless `force` is set). Called on every event loop
+ *	iteration while the pane is shown, so it also catches edits in the grid, undo, paste, macros, ...
+ */
+void CsvWindow::updateCellPane(bool force) {
+	if( !cellPaneShown || !getWindowSlotUsed() ) return;
+	if( !force && !grid->areEventsAllowed() ) return;		// a long running operation is modifying the table
+	int s_top, s_left, s_bottom, s_right;
+	int row = -1, col = -1;
+	std::string label;
+	std::string content;
+	grid->get_selection(s_top, s_left, s_bottom, s_right);
+	if( s_top < 0 || s_left < 0 || s_top >= table->getNumberRows() || s_left >= table->getNumberCols() ) {
+		label = "No cell selected";
+	} else if( s_top == s_bottom && s_left == s_right ) {
+		std::string sep = table->customHeaderRowShown() ? ":" : "";
+		label = table->getHeaderCell(s_left, false) + sep + std::to_string(s_top + 1);
+		row = s_top;
+		col = s_left;
+		content = table->getCell(row, col);
+	} else {
+		label = "Multiple cells selected";
+	}
+	bool cellChanged = row != cellPaneRow || col != cellPaneCol || label != cellPaneLabelText;
+	if( !force && !cellChanged && content == cellPaneContent ) return;
+	// content was (re)loaded from the table: the next edit in the pane starts a new undo step
+	cellPaneUndoStored = false;
+	cellPaneRow = row;
+	cellPaneCol = col;
+	cellPaneLabelText = label;
+	cellPaneContent = content;
+	cellPaneLabel->copy_label(cellPaneLabelText.c_str());
+	cellPaneEditor->textfont(app.getCustomFont(CsvApplication::FontUsage::TEXT));
+	cellPaneBuffer->text(cellPaneContent.c_str());
+	// Grey background when there is nothing to edit. The editor stays active on purpose: a
+	// deactivated widget lets clicks fall through to the grid, which then changes the selection.
+	cellPaneEditor->color(ColorThemes::getColor(app.getTheme(), row >= 0 ? "cell_bg" : "win_bg"));
+	if( cellChanged || force ) {
+		cellPaneEditor->insert_position(0);
+		cellPaneEditor->scroll(0, 0);						// start at the top for a newly selected cell
+	}
+	cellPane->redraw();
+}
+
+
+/**
+ *	Called by the pane's editor on every change: writes the new text into the shown cell.
+ *	The first change after a cell was loaded stores one undo state, so all typing in the
+ *	pane for that cell is undone in one step.
+ */
+void CsvWindow::cellPaneEditedCB(Fl_Widget *, void *obj) {
+	CsvWindow *w = (CsvWindow *)obj;
+	if( w->cellPaneRow < 0 || w->cellPaneCol < 0
+		|| w->cellPaneRow >= w->table->getNumberRows() || w->cellPaneCol >= w->table->getNumberCols() ) {
+		w->cellPaneBuffer->text(w->cellPaneContent.c_str());	// no single cell selected: discard the typing
+		return;
+	}
+	char *text = w->cellPaneBuffer->text();
+	std::string newContent(text);
+	free(text);
+	if( newContent == w->cellPaneContent ) return;
+	if( !w->cellPaneUndoStored ) {
+		w->addUndoStateCell(w->cellPaneContent, w->cellPaneRow, w->cellPaneCol, "Edit cell");
+		w->cellPaneUndoStored = true;
+	}
+	w->table->setCell(newContent, w->cellPaneRow, w->cellPaneCol);
+	w->cellPaneContent = newContent;						// keeps updateCellPane() from reloading the buffer
+	w->setUsed(true);
+	if( !w->isChanged() ) {
+		w->setChanged(true);
+	}
+	w->grid->redraw();
 }
 
 
