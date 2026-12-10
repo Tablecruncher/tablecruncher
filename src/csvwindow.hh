@@ -47,7 +47,7 @@
 #include <FL/Fl_PNG_Image.H>
 #include <FL/Fl_Tile.H>
 #include <FL/Fl_Group.H>
-#include <FL/Fl_Text_Display.H>
+#include <FL/Fl_Text_Editor.H>
 #include <FL/Fl_Text_Buffer.H>
 
 #include "json/json.hpp"
@@ -168,17 +168,20 @@ private:
 	int undoSaveState = -1;									// undoList.uniqNumber for which the last save command was issued
 	bool undoDisabled = false;								// set true to disable undo (necessary for large files)
 
-	// Cell content pane: shown left of the grid, separated by a draggable divider (Fl_Tile)
-	Fl_Tile *tile = nullptr;								// holds cellPane (when shown) and grid
+	// Cell content pane: shown right of the grid, separated by a draggable divider (Fl_Tile)
+	Fl_Tile *tile = nullptr;								// holds grid and cellPane (when shown)
 	Fl_Group *cellPane = nullptr;							// the pane itself; removed from `tile` while hidden
 	Fl_Box *cellPaneLabel = nullptr;						// shows the address of the selected cell
-	Fl_Text_Display *cellPaneDisplay = nullptr;				// read-only, word-wrapped, scrollable view of the cell content
+	Fl_Text_Editor *cellPaneEditor = nullptr;				// word-wrapped, scrollable editor for the cell content
 	Fl_Text_Buffer *cellPaneBuffer = nullptr;
 	bool cellPaneShown = false;
 	int cellPaneWidth = 0;									// remembered width while the pane is hidden
 	std::string cellPaneLabelText;							// cached to detect changes
 	std::string cellPaneContent;
+	int cellPaneRow = -1, cellPaneCol = -1;					// cell shown in the pane, -1 if none (or several selected)
+	bool cellPaneUndoStored = false;						// an undo state was stored for the current editing of this cell
 	static void cellPaneCheckCB(void *obj);					// Fl::add_check callback: keeps the pane in sync with the selection
+	static void cellPaneEditedCB(Fl_Widget *w, void *obj);	// writes edits in the pane back to the table
 	void applyCellPaneTheme();
 
 };
