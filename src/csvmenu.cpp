@@ -149,6 +149,8 @@ void CsvMenu::init() {
 
 	add("&View/&Switch Header Row", FL_COMMAND + FL_SHIFT + 'h', MyMenuCallback, 0, FL_MENU_DIVIDER);
 	add("&View/&Arrange Columns", FL_COMMAND + FL_SHIFT + 'c', MyMenuCallback, 0, FL_MENU_DIVIDER);
+	flags = app.getPreference(&preferences, TCRUNCHER_PREF_CELL_PANE_SHOWN, "no") == "yes" ? FL_MENU_TOGGLE | FL_MENU_VALUE : FL_MENU_TOGGLE;
+	add("&View/" TCRUNCHER_MENUTEXT_CELL_PANE, FL_COMMAND + FL_SHIFT + 'p', MyMenuCallback, 0, flags | FL_MENU_DIVIDER);
 	add("&View/&Jump to Cell ...", FL_COMMAND + 'l', MyMenuCallback, 0);
 	add("&View/&Jump to Previous Flagged Row ...", FL_COMMAND + FL_SHIFT + 'j', MyMenuCallback, 0);
 	add("&View/&Jump to Next Flagged Row ...", FL_COMMAND + 'j', MyMenuCallback, 0, FL_MENU_DIVIDER);
@@ -324,6 +326,8 @@ void CsvMenu::MyMenuCallback(Fl_Widget *w, void *data) {
 		app.switchHeaderRowCB(NULL, NULL);
 	} else if( strcmp(item->label(), "&Arrange Columns") == 0 ) {
 		app.arrangeColumnsCB(NULL, NULL);
+	} else if( strcmp(item->label(), TCRUNCHER_MENUTEXT_CELL_PANE) == 0 ) {
+		app.toggleCellPane();
 	} else if( strcmp(item->label(), "&Jump to Cell ...") == 0 ) {
 		app.jumpToRow();
 	} else if( strcmp(item->label(), "&Jump to Previous Flagged Row ...") == 0 ) {

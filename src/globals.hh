@@ -53,6 +53,7 @@ const int TCRUNCHER_PREF_UPDATE_CHECK_DAYS = 2;				// check two days
 #define TCRUNCHER_PREF_SHOWED_ONBOARDING "showedOnboarding"
 #define TCRUNCHER_PREF_GRID_TEXT_FONT "gridTextFont"
 #define TCRUNCHER_PREF_CUSTOM_DELIMITERS "customDelimiters"		// JSON array of strings
+#define TCRUNCHER_PREF_CELL_PANE_SHOWN "cellPaneShown"			// "yes" / "no": show the cell content pane in new windows
 #define TCRUNCHER_PREF_RECENT_FILES_STUB "recent_file_"
 #define TCRUNCHER_PREF_RECENT_FILES_NUM 9
 
@@ -65,6 +66,10 @@ const int TCRUNCHER_PREF_UPDATE_CHECK_DAYS = 2;				// check two days
 
 #define TCRUNCHER_MENU_BAR_DISABLE_UNDO_STRING "&Disable Undo ..."
 #define TCRUNCHER_MENU_BAR_ENABLE_UNDO_STRING "&Enable Undo"
+#define TCRUNCHER_MENUTEXT_CELL_PANE "Show &Cell Content Pane"
+const int TCRUNCHER_CELL_PANE_MIN_WIDTH = 150;					// minimum width of the cell content pane
+const int TCRUNCHER_CELL_PANE_MIN_GRID_WIDTH = 200;			// grid width kept free when the cell content pane is shown
+const int TCRUNCHER_CELL_PANE_LABEL_HEIGHT = 22;				// height of the cell address label above the cell content
 
 
 

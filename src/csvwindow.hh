@@ -45,6 +45,10 @@
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Light_Button.H>
 #include <FL/Fl_PNG_Image.H>
+#include <FL/Fl_Tile.H>
+#include <FL/Fl_Group.H>
+#include <FL/Fl_Text_Display.H>
+#include <FL/Fl_Text_Buffer.H>
 
 #include "json/json.hpp"
 
@@ -139,6 +143,9 @@ public:
 	std::string humanReadableSelection();
 	void dumpSelection();
 	CsvMenu *getWinMenuBar();
+	void showCellPane(bool show);								// shows or hides the left pane with the content of the selected cell
+	bool isCellPaneShown();
+	void updateCellPane(bool force = false);					// refreshes the cell pane if the selected cell or its content changed
 	
 
 private:
@@ -160,6 +167,19 @@ private:
 	std::deque< CsvUndo > undoList;
 	int undoSaveState = -1;									// undoList.uniqNumber for which the last save command was issued
 	bool undoDisabled = false;								// set true to disable undo (necessary for large files)
+
+	// Cell content pane: shown left of the grid, separated by a draggable divider (Fl_Tile)
+	Fl_Tile *tile = nullptr;								// holds cellPane (when shown) and grid
+	Fl_Group *cellPane = nullptr;							// the pane itself; removed from `tile` while hidden
+	Fl_Box *cellPaneLabel = nullptr;						// shows the address of the selected cell
+	Fl_Text_Display *cellPaneDisplay = nullptr;				// read-only, word-wrapped, scrollable view of the cell content
+	Fl_Text_Buffer *cellPaneBuffer = nullptr;
+	bool cellPaneShown = false;
+	int cellPaneWidth = 0;									// remembered width while the pane is hidden
+	std::string cellPaneLabelText;							// cached to detect changes
+	std::string cellPaneContent;
+	static void cellPaneCheckCB(void *obj);					// Fl::add_check callback: keeps the pane in sync with the selection
+	void applyCellPaneTheme();
 
 };
 
